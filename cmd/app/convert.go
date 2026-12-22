@@ -1,11 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/vishvananda/netlink"
@@ -32,6 +31,17 @@ type converter struct {
 	filterPrefix string
 	links        links
 	wg           wireguard
+
+	// added holds the AllowedIPs set by the converter, only those are removed again.
+	// The value tells if the last pass found no source for one. linkIndex is the
+	// interface they belong to.
+	added     map[peerPrefix]bool
+	linkIndex int
+}
+
+type peerPrefix struct {
+	peer   wgtypes.Key
+	prefix netip.Prefix
 }
 
 // convert runs one pass over the interface.
@@ -40,6 +50,11 @@ func (c *converter) convert() error {
 	link, err := c.links.LinkByName(c.iface)
 	if err != nil {
 		return fmt.Errorf("couldn't get interface '%s': %w", c.iface, err)
+	}
+
+	// A recreated interface holds nothing the converter has set
+	if index := link.Attrs().Index; index != c.linkIndex {
+		c.added, c.linkIndex = nil, index
 	}
 
 	// Get the IPv4 addresses of the interface
@@ -89,9 +104,20 @@ func (c *converter) convert() error {
 	var wgConfig wgtypes.Config
 	wgConfig.Peers = make([]wgtypes.PeerConfig, 0, len(wgDevice.Peers))
 
+	holder := make(map[netip.Prefix]wgtypes.Key)
+	for _, peer := range wgDevice.Peers {
+		for _, allowedIP := range peer.AllowedIPs {
+			holder[toPrefix(allowedIP)] = peer.PublicKey
+		}
+	}
+	added := make(map[peerPrefix]bool)
+	adding := make(map[netip.Prefix]bool)
+	var obsolete []peerPrefix
+
 	for _, peer := range wgDevice.Peers {
 		// Create slice for 1 expected addition
 		addAllowedIPs := make([]net.IPNet, 0, 1)
+		wanted := make(map[netip.Prefix]bool)
 
 		// Loop through the allowed-ips and add the ones starting with 100.100
 		for _, allowedIP := range peer.AllowedIPs {
@@ -105,15 +131,41 @@ func (c *converter) convert() error {
 					continue
 				}
 
-				// Check if already set
-				if slices.ContainsFunc(peer.AllowedIPs, func(n net.IPNet) bool {
-					return n.IP.Equal(ipv6.IP) && bytes.Equal(n.Mask, ipv6.Mask)
-				}) {
+				// Several allowed-ips can convert to the same one
+				prefix := toPrefix(*ipv6)
+				if wanted[prefix] {
 					continue
+				}
+				wanted[prefix] = true
+
+				// Check if already set
+				current, held := holder[prefix]
+				if held && current == peer.PublicKey {
+					continue
+				}
+				// One taken from another peer is only ours if we have set it there
+				if _, ours := c.added[peerPrefix{current, prefix}]; !held || ours {
+					added[peerPrefix{peer.PublicKey, prefix}] = false
 				}
 
 				// Add the IPv6 allowed-ip to the peer
 				addAllowedIPs = append(addAllowedIPs, *ipv6)
+				adding[prefix] = true
+			}
+		}
+
+		for _, allowedIP := range peer.AllowedIPs {
+			own := peerPrefix{peer.PublicKey, toPrefix(allowedIP)}
+			unsourced, ours := c.added[own]
+			switch {
+			case !ours:
+			case wanted[own.prefix]:
+				added[own] = false
+			case unsourced:
+				obsolete = append(obsolete, own)
+			default:
+				// A flapping route must not cost the IPv6 form, so it stays one pass longer
+				added[own] = true
 			}
 		}
 
@@ -130,13 +182,30 @@ func (c *converter) convert() error {
 		}
 	}
 
-	if len(wgConfig.Peers) == 0 {
+	var remove []net.IPNet
+	for _, o := range obsolete {
+		// Adding it to another peer takes it away from this one. It stays ours here,
+		// as that peer can be gone before the write.
+		if adding[o.prefix] {
+			added[o] = true
+			continue
+		}
+		logger.Info.Printf("Removing AllowedIP %s from peer %s", o.prefix, o.peer)
+		remove = append(remove, net.IPNet{IP: o.prefix.Addr().AsSlice(), Mask: net.CIDRMask(o.prefix.Bits(), o.prefix.Addr().BitLen())})
+	}
+
+	if len(wgConfig.Peers) == 0 && len(remove) == 0 {
 		logger.Info.Println("No changes, skipping")
-		return nil
 	}
-	if err := c.wg.ConfigureDevice(c.iface, wgConfig); err != nil {
-		return fmt.Errorf("error configuring wg-device '%s': %w", c.iface, err)
+	if len(wgConfig.Peers) > 0 {
+		if err := c.wg.ConfigureDevice(c.iface, wgConfig); err != nil {
+			return fmt.Errorf("error configuring wg-device '%s': %w", c.iface, err)
+		}
 	}
+	if err := c.discard(remove); err != nil {
+		return fmt.Errorf("error removing AllowedIPs from wg-device '%s': %w", c.iface, err)
+	}
+	c.added = added
 	return nil
 }
 

@@ -26,6 +26,14 @@ IPv6-Adresses are generated based on the IPv4-Adress.
 
 If not filtered out, then default routes (0.0.0.0/0) are handled specially and are converted to the IPv6 default route (::/0).
 
+An AllowedIPs-Entry the program has added is removed again once no IPv4 entry of the peer converts to it in two passes in a row, which is one to two `RECHECK_INTERVAL` after the IPv4 entry is gone. An IPv4 entry which moves to another peer takes the converted one along at the next pass.
+
+Only entries the program has added itself are removed, the Addresses of the Interface stay. An entry the program has added is removed with its IPv4 entry even if someone sets it explicitly later, as the two cannot be told apart. Entries to keep must exist before the program starts.
+
+Which entries the program has added is only kept in memory: after a restart or once the interface is recreated, entries from before stay until they are removed by hand.
+
+Removing an entry moves it to a temporary peer which is deleted in the same request, so the traffic of the peer's other entries is not interrupted.
+
 Beware: This program needs `NET_ADMIN` privileges for setting Adresses and to access the wireguard-daemon.
 
 <br>

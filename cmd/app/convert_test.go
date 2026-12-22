@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"slices"
 	"testing"
@@ -10,7 +11,10 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
-var keyA = wgtypes.Key{1}
+var (
+	keyA = wgtypes.Key{1}
+	keyB = wgtypes.Key{2}
+)
 
 // fakeSystem is an interface with addresses and one WireGuard device. It records the writes.
 type fakeSystem struct {
@@ -21,6 +25,11 @@ type fakeSystem struct {
 	added   []string
 	addedTo []int
 	configs []wgtypes.Config
+
+	// failWrite is the number of the write which fails, 0 for none
+	failWrite int
+	// beforeWrite changes the device between the next read and write
+	beforeWrite func()
 }
 
 func (f *fakeSystem) LinkByName(string) (netlink.Link, error) {
@@ -47,11 +56,48 @@ func (f *fakeSystem) AddrAdd(link netlink.Link, addr *netlink.Addr) error {
 }
 
 func (f *fakeSystem) Device(string) (*wgtypes.Device, error) {
-	return &wgtypes.Device{Peers: f.peers}, nil
+	peers := slices.Clone(f.peers)
+	for i := range peers {
+		peers[i].AllowedIPs = slices.Clone(peers[i].AllowedIPs)
+	}
+	return &wgtypes.Device{Peers: peers}, nil
 }
 
+// ConfigureDevice applies the write like the kernel does.
 func (f *fakeSystem) ConfigureDevice(_ string, cfg wgtypes.Config) error {
+	if f.beforeWrite != nil {
+		f.beforeWrite()
+		f.beforeWrite = nil
+	}
 	f.configs = append(f.configs, cfg)
+	if f.failWrite == len(f.configs) {
+		return errors.New("rejected")
+	}
+	for _, change := range cfg.Peers {
+		i := slices.IndexFunc(f.peers, func(p wgtypes.Peer) bool { return p.PublicKey == change.PublicKey })
+		switch {
+		case change.Remove:
+			if i >= 0 {
+				f.peers = slices.Delete(f.peers, i, i+1)
+			}
+			continue
+		case i < 0 && change.UpdateOnly:
+			continue
+		case i < 0:
+			i = len(f.peers)
+			f.peers = append(f.peers, wgtypes.Peer{PublicKey: change.PublicKey})
+		}
+		if change.ReplaceAllowedIPs {
+			f.peers[i].AllowedIPs = nil
+		}
+		// An AllowedIP is on one peer only, adding it moves it
+		for _, n := range change.AllowedIPs {
+			for j := range f.peers {
+				f.peers[j].AllowedIPs = slices.DeleteFunc(f.peers[j].AllowedIPs, func(o net.IPNet) bool { return o.String() == n.String() })
+			}
+			f.peers[i].AllowedIPs = append(f.peers[i].AllowedIPs, n)
+		}
+	}
 	return nil
 }
 
