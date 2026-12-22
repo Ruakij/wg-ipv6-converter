@@ -175,3 +175,17 @@ func TestConvertDoesNotCreatePeers(t *testing.T) {
 		t.Errorf("want one update-only write, got %+v", f.configs)
 	}
 }
+
+// Writing present entries back fails on an IPv4-mapped one and undoes removals made meanwhile.
+func TestConvertSendsOnlyAdditions(t *testing.T) {
+	f := &fakeSystem{peers: []wgtypes.Peer{{PublicKey: keyA, AllowedIPs: ipNets(t, "100.100.0.2/32", "::ffff:10.0.0.0/104")}}}
+	if err := newTestConverter(f, "100.100").convert(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.written(keyA), []string{"fc12::6464:2/128"}; !slices.Equal(got, want) {
+		t.Errorf("written %v, want %v", got, want)
+	}
+	if len(f.configs) != 1 || f.configs[0].Peers[0].ReplaceAllowedIPs {
+		t.Errorf("the list must not be replaced: %+v", f.configs)
+	}
+}
