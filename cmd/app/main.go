@@ -1,18 +1,14 @@
 package main
 
 import (
-	"bytes"
-	"fmt"
 	"net"
 	"os"
-	"slices"
 	"time"
 
 	envChecks "git.ruekov.eu/ruakij/routingtabletowg/lib/environmentchecks"
 
 	"github.com/vishvananda/netlink"
 	"golang.zx2c4.com/wireguard/wgctrl"
-	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
 var envRequired = []string{
@@ -63,120 +59,22 @@ func main() {
 	}
 	defer client.Close()
 
+	c := &converter{
+		iface:        iface,
+		link:         netInterface,
+		ipv6Format:   ipv6Format,
+		filterPrefix: filterPrefix,
+		links:        &netlink.Handle{},
+		wg:           client,
+	}
+
 	// Loop indefinitely
 	for {
-		// Get the IPv4 addresses of the interface
-		addrs, err := netlink.AddrList(netInterface, netlink.FAMILY_V4)
-		if err != nil {
+		if err := c.convert(); err != nil {
 			logger.Error.Fatal(err)
-		}
-		processedCount := 0
-		filteredCount := 0
-		for _, addr := range addrs {
-			// Check filter
-			if addr.String()[:len(filterPrefix)] != filterPrefix {
-				filteredCount++
-				continue
-			}
-
-			// Add the IPv6 address to the interface
-			ipv6Str := *convertIPv4ToIPv6(&ipv6Format, addr.IPNet)
-			ipv6, err := netlink.ParseAddr(ipv6Str)
-			if err != nil {
-				logger.Warn.Printf("failed parsing converted %s -> %s : %s", addr.IPNet.String(), ipv6Str, err)
-				continue
-			}
-
-			logger.Info.Printf("Adding converted %s -> %s to interface", addr.IPNet.String(), ipv6Str)
-			err = netlink.AddrAdd(netInterface, ipv6)
-			if err != nil {
-				switch {
-				case os.IsExist(err):
-					logger.Warn.Println("Address is already set on interface")
-				default:
-					logger.Error.Fatalf("Failed to set address on interface: %v", err)
-				}
-			}
-			processedCount++
-		}
-		if processedCount != len(addrs) {
-			logger.Warn.Printf("Not all Interface-Addresses were processed. Summary: %d processed, %d filtered, %d failed", processedCount, filteredCount, len(addrs)-processedCount-filteredCount)
-		}
-
-		// Get the WireGuard peers on the interface
-		wgDevice, err := client.Device(iface)
-		if err != nil {
-			logger.Error.Fatalf("getting WireGuard device from interface '%s' failed: %s", iface, err)
-		}
-
-		var wgConfig wgtypes.Config
-		wgConfig.Peers = make([]wgtypes.PeerConfig, 0, len(wgDevice.Peers))
-
-		for _, peer := range wgDevice.Peers {
-			// Create slice for 1 expected addition
-			addAllowedIPs := make([]net.IPNet, 0, 1)
-
-			// Loop through the allowed-ips and add the ones starting with 100.100
-			for _, allowedIP := range peer.AllowedIPs {
-				if allowedIP.String()[:len(filterPrefix)] == filterPrefix {
-					// Convert the IPv4 allowed-ip to an IPv6 address
-					ipv6Str := *convertIPv4ToIPv6(&ipv6Format, &allowedIP)
-					logger.Info.Printf("AllowedIP %s -> %s to peer %s", allowedIP.String(), ipv6Str, peer.PublicKey)
-					ipv6, err := netlink.ParseIPNet(ipv6Str)
-					if err != nil {
-						logger.Warn.Printf("Couldnt parse IPv6 address %s of peer %s: %s", ipv6Str, peer.PublicKey, err)
-						continue
-					}
-
-					// Check if already set
-					if slices.ContainsFunc(peer.AllowedIPs, func(n net.IPNet) bool {
-						return n.IP.Equal(ipv6.IP) && bytes.Equal(n.Mask, ipv6.Mask)
-					}) {
-						continue
-					}
-
-					// Add the IPv6 allowed-ip to the peer
-					addAllowedIPs = append(addAllowedIPs, *ipv6)
-				}
-			}
-
-			if len(addAllowedIPs) > 0 {
-				// Create peer-config
-				peerConfig := wgtypes.PeerConfig{
-					PublicKey:  peer.PublicKey,
-					AllowedIPs: append(peer.AllowedIPs, addAllowedIPs...),
-				}
-
-				// Add entry
-				wgConfig.Peers = append(wgConfig.Peers, peerConfig)
-			}
-		}
-
-		if len(wgConfig.Peers) == 0 {
-			logger.Info.Println("No changes, skipping")
-		} else {
-			err = client.ConfigureDevice(iface, wgConfig)
-			if err != nil {
-				logger.Error.Fatalf("Error configuring wg-device '%s': %s", iface, err)
-			}
 		}
 
 		// Sleep for x seconds before running the loop again
 		time.Sleep(checkInterval)
 	}
-}
-
-func convertIPv4ToIPv6(ipv6Format *string, ipv4 *net.IPNet) *string {
-	// Check if this is a default route (0.0.0.0/0)
-	if ipv4.IP.Equal(net.IPv4zero) {
-		if ones, _ := ipv4.Mask.Size(); ones == 0 {
-			defaultRoute := "::/0"
-			return &defaultRoute
-		}
-	}
-
-	CIDR, _ := ipv4.Mask.Size()
-	// Run format
-	ipv6Str := fmt.Sprintf(*ipv6Format, ipv4.IP[0], ipv4.IP[1], ipv4.IP[2], ipv4.IP[3], net.IPv6len*8-(net.IPv4len*8-CIDR))
-	return &ipv6Str
 }
