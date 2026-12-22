@@ -128,3 +128,17 @@ func TestConvertWritesNothingIfAllPresent(t *testing.T) {
 		t.Errorf("wrote %+v", f.configs)
 	}
 }
+
+// An address or AllowedIP can be shorter as text than the filter prefix.
+func TestConvertFilterPrefixLongerThanAddress(t *testing.T) {
+	f := &fakeSystem{
+		addrs: []string{"10.1.1.1/8"},
+		peers: []wgtypes.Peer{{PublicKey: keyA, AllowedIPs: ipNets(t, "::/0")}},
+	}
+	if err := newTestConverter(f, "100.100.100.").convert(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.added) != 0 || len(f.configs) != 0 {
+		t.Errorf("wrote %v %+v", f.added, f.configs)
+	}
+}

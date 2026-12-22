@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/vishvananda/netlink"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
@@ -44,7 +45,7 @@ func (c *converter) convert() error {
 	filteredCount := 0
 	for _, addr := range addrs {
 		// Check filter
-		if addr.String()[:len(c.filterPrefix)] != c.filterPrefix {
+		if !strings.HasPrefix(addr.String(), c.filterPrefix) {
 			filteredCount++
 			continue
 		}
@@ -88,7 +89,7 @@ func (c *converter) convert() error {
 
 		// Loop through the allowed-ips and add the ones starting with 100.100
 		for _, allowedIP := range peer.AllowedIPs {
-			if allowedIP.String()[:len(c.filterPrefix)] == c.filterPrefix {
+			if strings.HasPrefix(allowedIP.String(), c.filterPrefix) {
 				// Convert the IPv4 allowed-ip to an IPv6 address
 				ipv6Str := *convertIPv4ToIPv6(&c.ipv6Format, &allowedIP)
 				logger.Info.Printf("AllowedIP %s -> %s to peer %s", allowedIP.String(), ipv6Str, peer.PublicKey)
