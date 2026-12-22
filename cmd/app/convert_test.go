@@ -164,3 +164,14 @@ func TestConvertFollowsRecreatedInterface(t *testing.T) {
 		t.Errorf("address added to links %v, want %v", f.addedTo, want)
 	}
 }
+
+// Without UpdateOnly a peer removed during a pass is created again.
+func TestConvertDoesNotCreatePeers(t *testing.T) {
+	f := &fakeSystem{peers: []wgtypes.Peer{{PublicKey: keyA, AllowedIPs: ipNets(t, "100.100.0.2/32")}}}
+	if err := newTestConverter(f, "100.100").convert(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.configs) != 1 || len(f.configs[0].Peers) != 1 || !f.configs[0].Peers[0].UpdateOnly {
+		t.Errorf("want one update-only write, got %+v", f.configs)
+	}
+}

@@ -121,6 +121,7 @@ func (c *converter) convert() error {
 			// Create peer-config
 			peerConfig := wgtypes.PeerConfig{
 				PublicKey:  peer.PublicKey,
+				UpdateOnly: true, // never recreate a peer removed in the meantime
 				AllowedIPs: append(peer.AllowedIPs, addAllowedIPs...),
 			}
 
