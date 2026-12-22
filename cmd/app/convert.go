@@ -14,6 +14,7 @@ import (
 
 // links is the part of netlink.Handle the converter uses, so tests can replace it.
 type links interface {
+	LinkByName(name string) (netlink.Link, error)
 	AddrList(link netlink.Link, family int) ([]netlink.Addr, error)
 	AddrAdd(link netlink.Link, addr *netlink.Addr) error
 }
@@ -27,7 +28,6 @@ type wireguard interface {
 // converter adds the IPv6 form of the IPv4 addresses and AllowedIPs of a WireGuard interface.
 type converter struct {
 	iface        string
-	link         netlink.Link
 	ipv6Format   string
 	filterPrefix string
 	links        links
@@ -36,8 +36,14 @@ type converter struct {
 
 // convert runs one pass over the interface.
 func (c *converter) convert() error {
+	// The interface can be recreated, so it is resolved again every time
+	link, err := c.links.LinkByName(c.iface)
+	if err != nil {
+		return fmt.Errorf("couldn't get interface '%s': %w", c.iface, err)
+	}
+
 	// Get the IPv4 addresses of the interface
-	addrs, err := c.links.AddrList(c.link, netlink.FAMILY_V4)
+	addrs, err := c.links.AddrList(link, netlink.FAMILY_V4)
 	if err != nil {
 		return err
 	}
@@ -59,7 +65,7 @@ func (c *converter) convert() error {
 		}
 
 		logger.Info.Printf("Adding converted %s -> %s to interface", addr.IPNet.String(), ipv6Str)
-		err = c.links.AddrAdd(c.link, ipv6)
+		err = c.links.AddrAdd(link, ipv6)
 		if err != nil {
 			switch {
 			case os.IsExist(err):

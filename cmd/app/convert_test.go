@@ -13,11 +13,17 @@ var keyA = wgtypes.Key{1}
 
 // fakeSystem is an interface with addresses and one WireGuard device. It records the writes.
 type fakeSystem struct {
+	index int
 	addrs []string
 	peers []wgtypes.Peer
 
 	added   []string
+	addedTo []int
 	configs []wgtypes.Config
+}
+
+func (f *fakeSystem) LinkByName(string) (netlink.Link, error) {
+	return &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Index: f.index}}, nil
 }
 
 func (f *fakeSystem) AddrList(netlink.Link, int) ([]netlink.Addr, error) {
@@ -33,7 +39,8 @@ func (f *fakeSystem) AddrList(netlink.Link, int) ([]netlink.Addr, error) {
 	return out, nil
 }
 
-func (f *fakeSystem) AddrAdd(_ netlink.Link, addr *netlink.Addr) error {
+func (f *fakeSystem) AddrAdd(link netlink.Link, addr *netlink.Addr) error {
+	f.addedTo = append(f.addedTo, link.Attrs().Index)
 	f.added = append(f.added, addr.IPNet.String())
 	return nil
 }
@@ -140,5 +147,20 @@ func TestConvertFilterPrefixLongerThanAddress(t *testing.T) {
 	}
 	if len(f.added) != 0 || len(f.configs) != 0 {
 		t.Errorf("wrote %v %+v", f.added, f.configs)
+	}
+}
+
+// A recreated interface has another index, the address has to be set on the new one.
+func TestConvertFollowsRecreatedInterface(t *testing.T) {
+	f := &fakeSystem{index: 3, addrs: []string{"100.100.5.6/16"}}
+	c := newTestConverter(f, "100.100")
+	for _, index := range []int{3, 4} {
+		f.index = index
+		if err := c.convert(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []int{3, 4}; !slices.Equal(f.addedTo, want) {
+		t.Errorf("address added to links %v, want %v", f.addedTo, want)
 	}
 }

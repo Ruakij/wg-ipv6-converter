@@ -32,14 +32,13 @@ func main() {
 
 	// Get the network interface object
 	iface := os.Getenv("INTERFACE")
-	netInterface, err := netlink.LinkByName(iface)
-	if err != nil {
+	if _, err := netlink.LinkByName(iface); err != nil {
 		logger.Error.Fatal(err)
 	}
 
 	ipv6Format := os.Getenv("IPV6_FORMAT")
 	ipv6TestStr := *convertIPv4ToIPv6(&ipv6Format, &net.IPNet{IP: net.IPv4(1, 1, 1, 1), Mask: net.CIDRMask(24, net.IPv4len)})
-	_, err = netlink.ParseIPNet(ipv6TestStr)
+	_, err := netlink.ParseIPNet(ipv6TestStr)
 	if err != nil {
 		logger.Error.Fatalf("IPV6_FORMAT is invalid: %s", err)
 	}
@@ -61,7 +60,6 @@ func main() {
 
 	c := &converter{
 		iface:        iface,
-		link:         netInterface,
 		ipv6Format:   ipv6Format,
 		filterPrefix: filterPrefix,
 		links:        &netlink.Handle{},
