@@ -3,7 +3,6 @@ module git.ruekov.eu/wg-ipv6-converter
 go 1.27.5
 
 require (
-	git.ruekov.eu/ruakij/routingtabletowg v0.0.0-20261021090907-d0f0e0e75d8d
 	github.com/vishvananda/netlink v1.3.1
 	golang.zx2c4.com/wireguard/wgctrl v0.0.0-20241231184526-a9ab2273dd10
 )

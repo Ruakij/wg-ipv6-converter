@@ -6,8 +6,6 @@ import (
 	"os"
 	"time"
 
-	envChecks "git.ruekov.eu/ruakij/routingtabletowg/lib/environmentchecks"
-
 	"github.com/vishvananda/netlink"
 	"golang.zx2c4.com/wireguard/wgctrl"
 )
@@ -29,7 +27,11 @@ func main() {
 			logger.Error.Fatalf("env '%s' required, but not set", env)
 		}
 	}
-	envChecks.HandleDefaults(envDefaults)
+	for env, value := range envDefaults {
+		if os.Getenv(env) == "" {
+			os.Setenv(env, value)
+		}
+	}
 
 	// Get the network interface object
 	iface := os.Getenv("INTERFACE")

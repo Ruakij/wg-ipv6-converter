@@ -1,5 +1,3 @@
-git.ruekov.eu/ruakij/routingtabletowg v0.0.0-20261021090907-d0f0e0e75d8d h1:xMQjbajDC548g4f1BqtCu1RpSbnBCxbDRd9YUkEfo+Y=
-git.ruekov.eu/ruakij/routingtabletowg v0.0.0-20261021090907-d0f0e0e75d8d/go.mod h1:MIxmRORfnfrr12mTROEUzl5Md0ipcQHBqAq/pBjb9QI=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
 github.com/mdlayher/genetlink v1.4.0 h1:f/Xs7Y2T+GyX9b3dbiUhnLE9InGs5F9RxJ2JwBMl71o=
