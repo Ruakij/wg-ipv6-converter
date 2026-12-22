@@ -4,6 +4,7 @@ import (
 	"net"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/vishvananda/netlink"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
@@ -187,5 +188,16 @@ func TestConvertSendsOnlyAdditions(t *testing.T) {
 	}
 	if len(f.configs) != 1 || f.configs[0].Peers[0].ReplaceAllowedIPs {
 		t.Errorf("the list must not be replaced: %+v", f.configs)
+	}
+}
+
+func TestParseInterval(t *testing.T) {
+	if got, err := parseInterval("5m"); err != nil || got != 5*time.Minute {
+		t.Errorf("parseInterval(5m) = %v, %v", got, err)
+	}
+	for _, in := range []string{"0", "-1s", "5"} {
+		if got, err := parseInterval(in); err == nil {
+			t.Errorf("parseInterval(%s) = %v, want an error", in, got)
+		}
 	}
 }

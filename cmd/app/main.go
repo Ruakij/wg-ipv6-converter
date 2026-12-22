@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
 	"time"
@@ -46,7 +47,7 @@ func main() {
 	filterPrefix := os.Getenv("FILTER_PREFIX")
 
 	checkIntervalStr := os.Getenv("RECHECK_INTERVAL")
-	checkInterval, err := time.ParseDuration(checkIntervalStr)
+	checkInterval, err := parseInterval(checkIntervalStr)
 	if err != nil {
 		logger.Error.Fatalf("Couldn't parse RECHECK_INTERVAL '%s': %s", checkIntervalStr, err)
 	}
@@ -75,4 +76,13 @@ func main() {
 		// Sleep for x seconds before running the loop again
 		time.Sleep(checkInterval)
 	}
+}
+
+// parseInterval rejects intervals that would make the loop run without a pause.
+func parseInterval(s string) (time.Duration, error) {
+	interval, err := time.ParseDuration(s)
+	if err == nil && interval <= 0 {
+		err = errors.New("has to be positive")
+	}
+	return interval, err
 }
